@@ -404,7 +404,7 @@
                 type="text"
                 required
                 autocomplete="username"
-                placeholder="Enter Tester ID, e.g., TEST-01"
+                placeholder="Enter Tester ID, e.g., tester1"
               />
             </div>
             <p id="testerId-error" class="field-error"></p>
@@ -488,18 +488,19 @@
         </form>
 
         <div class="demo-hint">
-          Demo credentials — Tester ID: <code>tester1</code> &bull; Password: <code>pass123</code>
+          Local dev credentials — Tester ID: <code>tester1</code> &bull; Password: <code>chromoguard123</code>
         </div>
       </section>
     </main>
 
-    <script>
-      (function () {
-        const DEMO_CREDENTIALS = {
-          testerId: 'tester1',
-          password: 'pass123',
-        };
+    <script type="module">
+      import {
+        loginWithCredentials,
+        setAuthSession,
+        clearAuthSession,
+      } from '/src/utils/api.js';
 
+      (function () {
         const CAPTCHA_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
         const CAPTCHA_LENGTH = 6;
 
@@ -602,7 +603,7 @@
           });
         });
 
-        form.addEventListener('submit', function (event) {
+        form.addEventListener('submit', async function (event) {
           event.preventDefault();
           clearAlert();
           clearAllFieldErrors();
@@ -646,31 +647,34 @@
             return;
           }
 
-          if (
-            testerId !== DEMO_CREDENTIALS.testerId ||
-            password !== DEMO_CREDENTIALS.password
-          ) {
-            showAlert('error', 'Incorrect Tester ID or Password.');
-            generateCaptcha();
-            captchaInput.value = '';
-            passwordInput.focus();
-            return;
-          }
+          submitBtn.disabled = true;
+          submitBtn.textContent = 'Signing In...';
 
           try {
-            sessionStorage.setItem('chromaguard_tester_id', testerId);
-            localStorage.setItem('chromaguard_tester_id', testerId);
-          } catch (e) {
-            // Ignore storage errors in restricted browsing contexts
+            const { accessToken, user } = await loginWithCredentials({
+              testerId,
+              password,
+            });
+
+            if (!accessToken || !user) {
+              throw new Error('Backend did not return a valid session.');
+            }
+
+            setAuthSession(accessToken, user);
+            showAlert('success', 'Login Successful — Redirecting to ChromaGuard...');
+            submitBtn.textContent = 'Redirecting...';
+
+            setTimeout(function () {
+              window.location.href = 'index.html';
+            }, 500);
+          } catch (err) {
+            clearAuthSession();
+            showAlert('error', err?.message || 'Authentication failed.');
+            generateCaptcha();
+            captchaInput.value = '';
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Sign In to Prototype';
           }
-
-          showAlert('success', 'Login Successful — Redirecting to ChromaGuard...');
-          submitBtn.disabled = true;
-          submitBtn.textContent = 'Redirecting...';
-
-          setTimeout(function () {
-            window.location.href = 'index.html';
-          }, 700);
         });
 
         generateCaptcha();

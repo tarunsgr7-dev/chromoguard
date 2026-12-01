@@ -1,4 +1,5 @@
 import { History, FileText, ShieldCheck, CheckCircle2, AlertCircle, Clock } from 'lucide-react';
+import { maskSha256 } from '../utils/cryptoRecords.js';
 
 export default function RecordHistory({
   records = [],
@@ -45,7 +46,7 @@ export default function RecordHistory({
           Demonstration Record History
         </h1>
         <p className="text-sm text-slate-600 mt-1">
-          Saved demonstration records stored in LocalStorage. Select any row to inspect details.
+          Saved demonstration records retrieved from the ChromaGuard backend API. Select any row to inspect details.
         </p>
       </div>
 
@@ -157,9 +158,11 @@ export default function RecordHistory({
               </span>
             </div>
             <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5">
-              <span className="text-slate-500 block">Saved SHA-256 Prefix</span>
+              <span className="text-slate-500 block">Integrity Seal</span>
               <span className="font-mono font-semibold text-slate-900 mt-1 block truncate">
-                {selectedRecord.originalHash || 'Unavailable'}
+                {selectedRecord.originalHash
+                  ? `Server-Sealed Integrity • ${maskSha256(selectedRecord.originalHash)}`
+                  : 'Unavailable'}
               </span>
             </div>
           </div>

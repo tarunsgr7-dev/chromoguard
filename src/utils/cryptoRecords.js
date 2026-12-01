@@ -4,6 +4,17 @@ export const PROTOTYPE_DISCLAIMER =
   'SIMULATED OUTPUT — NOT A MEDICALLY VALIDATED DRUG TEST RESULT.';
 
 /**
+ * Masks a SHA-256 hex digest so the full fingerprint is never exposed in the UI.
+ */
+export function maskSha256(hash) {
+  const clean = typeof hash === 'string' ? hash.trim() : '';
+  if (!clean) return 'Unavailable';
+  if (clean.includes('••••')) return clean;
+  if (clean.length <= 8) return `${clean.slice(0, 2)}••••`;
+  return `${clean.slice(0, 4)}••••${clean.slice(-4)}`;
+}
+
+/**
  * Checks whether the browser supports Web Crypto API SHA-256 hashing.
  */
 export function isWebCryptoSupported() {

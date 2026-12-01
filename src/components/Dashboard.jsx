@@ -10,6 +10,7 @@ import {
 
 export default function Dashboard({
   records = [],
+  loading = false,
   onNewExamination,
   onNavigate,
   onSelectRecord,
@@ -24,7 +25,7 @@ export default function Dashboard({
     {
       title: 'Demonstration Records',
       description:
-        'All stored entries are non-clinical sample demonstration records saved in browser LocalStorage.',
+        'All stored entries are non-clinical sample demonstration records persisted via the ChromaGuard backend API.',
       metric: `${records.length} Stored`,
       icon: FolderKanban,
       accent: 'bg-blue-50 text-blue-700 border-blue-100',
@@ -40,7 +41,7 @@ export default function Dashboard({
     {
       title: 'SHA-256 Record Comparison',
       description:
-        'Generates a deterministic Web Crypto API digest to compare demonstration record snapshots.',
+        'Generates a deterministic SHA-256 digest on the backend to compare demonstration record snapshots.',
       metric: `${verifiedCount} Checked`,
       icon: ShieldCheck,
       accent: 'bg-indigo-50 text-indigo-700 border-indigo-100',
@@ -129,7 +130,11 @@ export default function Dashboard({
           </button>
         </div>
 
-        {recentRecords.length === 0 ? (
+        {loading && recentRecords.length === 0 ? (
+          <div className="p-8 text-center text-sm text-slate-500">
+            Loading demonstration records from backend...
+          </div>
+        ) : recentRecords.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500">
             No demonstration records yet. Click <strong>New Examination</strong> to begin.
           </div>

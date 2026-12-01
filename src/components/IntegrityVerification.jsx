@@ -2,106 +2,111 @@ import { useEffect, useState } from 'react';
 import {
   ShieldCheck,
   ShieldAlert,
-  Fingerprint,
+  Lock,
   AlertTriangle,
   RefreshCw,
+  Bug,
+  RotateCcw,
 } from 'lucide-react';
-import {
-  buildDeterministicPayload,
-  computeRecordSha256,
-  isWebCryptoSupported,
-} from '../utils/cryptoRecords.js';
+import { buildDeterministicPayload, maskSha256 } from '../utils/cryptoRecords.js';
+import { tamperExamination, verifyExamination } from '../utils/api.js';
 
 export default function IntegrityVerification({
   records = [],
   selectedRecord,
   onSelectRecord,
   onRecordVerified,
+  onRecordTampered,
 }) {
   const activeRecord = selectedRecord || records[0] || null;
-  const [recalculatedHash, setRecalculatedHash] = useState('');
-  const [comparisonResult, setComparisonResult] = useState(null);
-  const [cryptoError, setCryptoError] = useState('');
+  const [verificationResult, setVerificationResult] = useState(null);
+  const [verifyError, setVerifyError] = useState('');
   const [verifying, setVerifying] = useState(false);
-
-  const webCryptoAvailable = isWebCryptoSupported();
+  const [tamperSimulated, setTamperSimulated] = useState(false);
 
   useEffect(() => {
-    setRecalculatedHash('');
-    setComparisonResult(null);
-    setCryptoError('');
-  }, [activeRecord?.recordId, activeRecord?.originalHash, activeRecord?.sampleId]);
+    setVerificationResult(null);
+    setVerifyError('');
+    setTamperSimulated(false);
+  }, [activeRecord?.recordId]);
 
   const handleVerifyRecord = async () => {
-    if (!activeRecord) return;
+    if (!activeRecord || verifying) return;
     setVerifying(true);
-    setCryptoError('');
-    setComparisonResult(null);
+    setVerifyError('');
+    setVerificationResult(null);
 
-    const res = await computeRecordSha256(activeRecord);
-    setVerifying(false);
+    try {
+      const verification = await verifyExamination(activeRecord.recordId);
+      setVerificationResult(verification);
 
-    if (!res.supported) {
-      setCryptoError(
-        res.error || 'Web Crypto API SHA-256 verification is not supported in this browser.'
-      );
-      return;
-    }
-
-    setRecalculatedHash(res.hash);
-
-    if (!activeRecord.originalHash) {
-      setComparisonResult('mismatch');
-      if (typeof onRecordVerified === 'function') {
-        onRecordVerified(activeRecord.recordId, 'Mismatch Detected');
+      if (typeof onRecordVerified === 'function' && verification?.verificationStatus) {
+        onRecordVerified(activeRecord.recordId, verification.verificationStatus);
       }
-      return;
-    }
-
-    const isMatch = res.hash === activeRecord.originalHash;
-    setComparisonResult(isMatch ? 'match' : 'mismatch');
-
-    if (typeof onRecordVerified === 'function') {
-      onRecordVerified(
-        activeRecord.recordId,
-        isMatch ? 'Verified (Match)' : 'Mismatch Detected'
-      );
+    } catch (err) {
+      setVerifyError(err?.message || 'Unable to verify record integrity with the backend API.');
+    } finally {
+      setVerifying(false);
     }
   };
+
+  const handleSimulateTamper = async (action) => {
+    if (!activeRecord || verifying) return;
+    setVerifying(true);
+    setVerifyError('');
+
+    try {
+      const tamperRes = await tamperExamination(activeRecord.recordId, action);
+      setTamperSimulated(Boolean(tamperRes?.tampered));
+
+      if (typeof onRecordTampered === 'function' && tamperRes?.sampleId) {
+        onRecordTampered(activeRecord.recordId, tamperRes.sampleId);
+      }
+
+      const verification = await verifyExamination(activeRecord.recordId);
+      setVerificationResult(verification);
+
+      if (typeof onRecordVerified === 'function' && verification?.verificationStatus) {
+        onRecordVerified(activeRecord.recordId, verification.verificationStatus);
+      }
+    } catch (err) {
+      setVerifyError(err?.message || 'Unable to run tamper simulation on the backend API.');
+    } finally {
+      setVerifying(false);
+    }
+  };
+
+  const comparisonResult = verificationResult
+    ? verificationResult.isMatch
+      ? 'match'
+      : 'mismatch'
+    : null;
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
       <div>
         <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-100 text-blue-800">
-          SHA-256 Integrity Check
+          Private Server-Sealed SHA-256 Check
         </span>
         <h1 className="text-2xl font-bold text-[#0B1D3A] mt-1.5">
           Demonstration Record Integrity Verification
         </h1>
         <p className="text-sm text-slate-600 mt-1">
-          Recalculates a deterministic SHA-256 digest via <code>crypto.subtle.digest</code> and
-          compares it against the saved demonstration record hash.
+          Recalculates the canonical SHA-256 digest privately on the ChromaGuard backend and
+          compares it against the sealed record hash.
         </p>
       </div>
 
       <div className="rounded-2xl border border-amber-300 bg-amber-50 px-5 py-4 flex items-start gap-3">
         <AlertTriangle className="h-5 w-5 text-amber-700 shrink-0 mt-0.5" />
         <div className="text-xs sm:text-sm text-amber-900 space-y-1">
-          <p className="font-semibold">Demonstration Scope Notice</p>
+          <p className="font-semibold">Private Server-Sealed Security</p>
           <p>
-            Browser LocalStorage is not tamper-proof and this client-side comparison does not
-            provide complete security. Both record fields and hashes in LocalStorage can be modified
-            by local scripts or browser tools.
+            Full SHA-256 fingerprints remain private on the backend server. Only masked integrity
+            badges are exposed in the UI, and every verification is logged to the audit trail.
           </p>
         </div>
       </div>
-
-      {!webCryptoAvailable && (
-        <div className="rounded-2xl border border-red-200 bg-red-50 px-5 py-4 text-sm text-red-800">
-          Browser Web Crypto API (<code>crypto.subtle.digest</code>) is unavailable in this browser
-          or insecure context. SHA-256 verification cannot run here.
-        </div>
-      )}
 
       {records.length === 0 ? (
         <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-500">
@@ -136,22 +141,46 @@ export default function IntegrityVerification({
               </select>
             </div>
 
-            <button
-              type="button"
-              onClick={handleVerifyRecord}
-              disabled={!activeRecord || !webCryptoAvailable || verifying}
-              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#0B1D3A] via-blue-700 to-purple-700 text-white text-sm font-semibold hover:opacity-95 disabled:opacity-50 transition"
-            >
-              <RefreshCw className={`h-4 w-4 ${verifying ? 'animate-spin' : ''}`} />
-              <span>{verifying ? 'Verifying...' : 'Verify Record'}</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={handleVerifyRecord}
+                disabled={!activeRecord || verifying}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#0B1D3A] via-blue-700 to-purple-700 text-white text-sm font-semibold hover:opacity-95 disabled:opacity-50 transition"
+              >
+                <RefreshCw className={`h-4 w-4 ${verifying ? 'animate-spin' : ''}`} />
+                <span>{verifying ? 'Verifying...' : 'Verify Record'}</span>
+              </button>
+
+              {!tamperSimulated ? (
+                <button
+                  type="button"
+                  onClick={() => handleSimulateTamper('tamper')}
+                  disabled={!activeRecord || verifying}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-red-300 bg-red-50 text-red-700 text-sm font-semibold hover:bg-red-100 disabled:opacity-50 transition"
+                >
+                  <Bug className="h-4 w-4" />
+                  <span>Simulate 1-Byte Record Tamper</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => handleSimulateTamper('reset')}
+                  disabled={!activeRecord || verifying}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-emerald-300 bg-emerald-50 text-emerald-800 text-sm font-semibold hover:bg-emerald-100 disabled:opacity-50 transition"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  <span>Reset Tamper Simulation</span>
+                </button>
+              )}
+            </div>
           </div>
 
           {activeRecord && (
             <>
-              {cryptoError && (
+              {verifyError && (
                 <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-                  {cryptoError}
+                  {verifyError}
                 </div>
               )}
 
@@ -162,41 +191,66 @@ export default function IntegrityVerification({
                 >
                   <ShieldCheck className="h-5 w-5 text-emerald-600 shrink-0" />
                   <span className="text-sm font-semibold">
-                    Hash matches — no change detected in this comparison.
+                    Hash matches — no change detected in this server-sealed verification.
                   </span>
                 </div>
               )}
 
               {comparisonResult === 'mismatch' && (
                 <div
-                  role="status"
-                  className="rounded-xl border border-red-200 bg-red-50 px-4 py-3.5 flex items-center gap-3 text-red-900"
+                  role="alert"
+                  className="rounded-xl border-2 border-red-500 bg-red-600 px-5 py-4 flex items-center justify-between gap-3 text-white shadow-md"
                 >
-                  <ShieldAlert className="h-5 w-5 text-red-600 shrink-0" />
-                  <span className="text-sm font-semibold">
-                    Hash mismatch — record data has changed.
-                  </span>
+                  <div className="flex items-center gap-3">
+                    <ShieldAlert className="h-6 w-6 text-white shrink-0" />
+                    <div>
+                      <p className="text-sm sm:text-base font-extrabold tracking-wide uppercase">
+                        TAMPERING DETECTED — HASH MISMATCH
+                      </p>
+                      <p className="text-xs text-red-100 mt-0.5">
+                        Record payload no longer matches its private server-sealed SHA-256 signature.
+                      </p>
+                    </div>
+                  </div>
+
+                  {tamperSimulated && (
+                    <button
+                      type="button"
+                      onClick={() => handleSimulateTamper('reset')}
+                      className="shrink-0 px-3 py-1.5 rounded-lg bg-white text-red-700 text-xs font-bold hover:bg-red-50 transition"
+                    >
+                      Reset
+                    </button>
+                  )}
                 </div>
               )}
 
               <div className="grid grid-cols-1 gap-4">
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-1.5">
                   <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                    <Fingerprint className="h-4 w-4 text-blue-700" />
-                    <span>Saved Original SHA-256 Hash</span>
+                    <Lock className="h-4 w-4 text-blue-700" />
+                    <span>Saved Server-Sealed Integrity</span>
                   </div>
-                  <p className="font-mono text-xs break-all text-slate-900 bg-white border border-slate-200 rounded-lg p-3">
-                    {activeRecord.originalHash || 'Not available'}
+                  <p className="font-mono text-xs text-slate-900 bg-white border border-slate-200 rounded-lg p-3">
+                    {verificationResult?.expectedHash || activeRecord.originalHash
+                      ? `Server-Sealed Integrity • ${maskSha256(
+                          verificationResult?.expectedHash || activeRecord.originalHash
+                        )}`
+                      : 'Not available'}
                   </p>
                 </div>
 
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-1.5">
                   <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                    <Fingerprint className="h-4 w-4 text-purple-700" />
-                    <span>Recalculated SHA-256 Hash</span>
+                    <Lock className="h-4 w-4 text-purple-700" />
+                    <span>Recalculated Server-Side Digest</span>
                   </div>
-                  <p className="font-mono text-xs break-all text-slate-900 bg-white border border-slate-200 rounded-lg p-3">
-                    {recalculatedHash || 'Click "Verify Record" to compute current SHA-256 hash.'}
+                  <p className="font-mono text-xs text-slate-900 bg-white border border-slate-200 rounded-lg p-3">
+                    {verificationResult?.recalculatedHash
+                      ? `Server-Sealed Integrity • ${maskSha256(
+                          verificationResult.recalculatedHash
+                        )}`
+                      : 'Click "Verify Record" to verify the sealed SHA-256 hash on the backend.'}
                   </p>
                 </div>
 
@@ -205,7 +259,7 @@ export default function IntegrityVerification({
                     Deterministic Record Representation
                   </p>
                   <pre className="font-mono text-xs overflow-x-auto text-slate-700 bg-white border border-slate-200 rounded-lg p-3">
-                    {buildDeterministicPayload(activeRecord)}
+                    {verificationResult?.canonicalPayload || buildDeterministicPayload(activeRecord)}
                   </pre>
                 </div>
               </div>
